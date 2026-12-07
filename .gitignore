@@ -1,0 +1,7 @@
+xombe-*/
+*.o
+*.so
+/tests/smoke
+*.d
+*.dSYM/
+__pycache__/

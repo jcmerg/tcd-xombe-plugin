@@ -1,0 +1,36 @@
+name: CodeQL
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: "23 4 * * 3"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  analyze:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@v7
+      # xombe is built before CodeQL starts watching: only the plugin's own
+      # code is analysed, not the library of another project
+      - name: xombe
+        run: ./build-xombe.sh
+      - uses: github/codeql-action/init@v4
+        with:
+          languages: c-cpp
+          build-mode: manual
+          queries: security-extended
+      - name: Build the plugin
+        run: make WERROR=1
+      - uses: github/codeql-action/analyze@v4
+        with:
+          category: /language:c-cpp

@@ -1,0 +1,75 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# builds xombe and the plugin with warnings as errors, runs make check
+# (the plugin loaded as tcd does it), on Linux with gcc also under ASan, on
+# arm64 also with Debian 12's GCC 12.2 (Raspberry Pi OS 64-bit), and compares
+# CodecPlugin.h with tcd's in urfd-ng
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, cc: gcc, cxx: g++, asan: true }
+          - { os: ubuntu-latest, cc: clang, cxx: clang++ }
+          - { os: ubuntu-24.04-arm, cc: gcc, cxx: g++ }
+          - { os: macos-latest, cc: clang, cxx: clang++ }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/cache@v6
+        with:
+          path: xombe-*/install
+          key: xombe-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('build-xombe.sh') }}
+
+      - name: xombe
+        run: ./build-xombe.sh
+
+      - name: make check
+        run: make WERROR=1 CC=${{ matrix.cc }} CXX=${{ matrix.cxx }} check
+
+      - name: only tcd_codec_plugin is exported
+        if: runner.os == 'Linux'
+        run: |
+          nm -D --defined-only xombe_codec.so
+          [ "$(nm -D --defined-only xombe_codec.so | awk '{ print $3 }')" = tcd_codec_plugin ]
+
+      - name: make check under ASan
+        if: matrix.asan
+        run: |
+          make clean
+          make WERROR=1 CC=${{ matrix.cc }} CXX=${{ matrix.cxx }} CFLAGS="-O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer" CXXFLAGS="-O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer" LDFLAGS="-fsanitize=address,undefined" check
+
+  debian12-arm64:
+    runs-on: ubuntu-24.04-arm
+    container: debian:12
+    timeout-minutes: 20
+    steps:
+      - name: Packages
+        run: |
+          apt-get update -qq
+          apt-get install -y -qq --no-install-recommends build-essential cmake curl ca-certificates git binutils xz-utils
+      - uses: actions/checkout@v7
+      - name: xombe
+        run: ./build-xombe.sh
+      - name: make check
+        run: make WERROR=1 check
+
+  header:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - name: CodecPlugin.h is tcd's
+        run: |
+          curl -fsSL -o /tmp/CodecPlugin.h https://raw.githubusercontent.com/jcmerg/urfd-ng/main/tcd/CodecPlugin.h
+          diff -u /tmp/CodecPlugin.h CodecPlugin.h
