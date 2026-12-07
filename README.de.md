@@ -23,7 +23,7 @@ Der Encoder von xombe schaut voraus: Er verfolgt die Tonhöhe eines Frames über
 
 Das Plugin teilt das tcd mit (`encode_delay`, Plugin-API 6), und tcd gleicht es aus: Es hält die Pakete eines solchen Streams zurück, bis ihre Frames aus dem Encoder kommen, verwirft dessen erste Frames (Füller) und füttert ihn nach dem letzten Frame eines Durchgangs mit Stille, bis jeder Frame heraus ist. So geht jeder Frame in seinem eigenen Paket hinaus, und am Ende wird nichts abgeschnitten; ein Stream, den dieses Plugin aus Audio kodiert, ist 60 bzw. 80 ms später als mit einem DVSI-Stick oder mbelib-neo. Das betrifft D-Star und DMR, die aus Audio kodiert werden (FM, M17, P25, und D-Star <-> DMR mit `Transcode = audio`); Dekodieren und direktes Transcodieren haben keine Verzögerung.
 
-Werden D-Star und DMR beide aus Audio kodiert, geht ein Paket hinaus, sobald beide Frames da sind, also 80 ms später. Ein Durchgang, dessen letzter Frame verloren ging: Die noch ausstehenden Frames gehen als Stille hinaus, wenn der nächste Durchgang des Streams beginnt, oder werden nach 2 s verworfen.
+Werden D-Star und DMR beide aus Audio kodiert, geht ein Paket hinaus, sobald beide Frames da sind, also 80 ms später. Ein Durchgang, dessen letzter Frame verloren ging: 400 ms nach seinem letzten Frame leert tcd den Encoder in die Pakete, die es noch hält, und schickt sie, lange bevor urfd den Stream beendet (1,6 s).
 
 ## Bauen
 

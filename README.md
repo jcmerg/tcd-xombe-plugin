@@ -23,7 +23,7 @@ xombe's encoder looks ahead: it tracks the pitch of a frame over the two frames 
 
 The plugin tells tcd (`encode_delay`, plugin API 6), and tcd compensates: it holds the packets of such a stream until their frames come out of the encoder, drops the encoder's first frames (fillers) and, after the last frame of a transmission, feeds the encoder silence until every frame is out. So every frame goes out in its own packet and nothing is cut off at the end; the stream that is encoded from audio by this plugin is 60 or 80 ms later than it would be with a DVSI stick or mbelib-neo. That concerns D-Star and DMR coded from audio (FM, M17, P25, and D-Star <-> DMR with `Transcode = audio`); decoding and direct transcoding have no delay.
 
-When D-Star and DMR are both encoded from audio, a packet goes out once both frames are there, so 80 ms later. A transmission whose last frame got lost: the frames still owed go out as silence when the next transmission of the stream begins, or are dropped after 2 s.
+When D-Star and DMR are both encoded from audio, a packet goes out once both frames are there, so 80 ms later. A transmission whose last frame got lost: 400 ms after its last frame tcd drains the encoder into the packets it still holds and sends them, well before urfd ends the stream (1.6 s).
 
 ## Build
 

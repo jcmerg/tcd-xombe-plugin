@@ -83,10 +83,6 @@ struct SGainCodec
 static const SGainCodec kDmrGain = { kDmrDg, 32, 0.5f, { 0, 1, 2, 3, 37, 38, 39 }, { 8, 9, 10, 11, 36 }, 5 };
 static const SGainCodec kDStarGain = { kDStarDg, 64, 0.0f, { 0, 1, 2, 3, 4, 5, 47 }, { 6, 7, 8, 9, 41, 42 }, 6 };
 
-// the silence frames gateways know by their bytes: they stay as they are
-static const uint8_t kDmrSilence[9] = { 0xB9, 0xE8, 0x81, 0x52, 0x61, 0x73, 0x00, 0x2A, 0x6B };
-static const uint8_t kDStarSilence[9] = { 0x9E, 0x8D, 0x32, 0x88, 0x26, 0x1A, 0x3F, 0x61, 0xE8 };
-
 static int GetBit(const uint8_t *bits, int i) { return (bits[i >> 3] >> (7 - (i & 7))) & 1; }
 static void PutBit(uint8_t *bits, int i, int b) { bits[i >> 3] = uint8_t(b ? (bits[i >> 3] | (0x80 >> (i & 7))) : (bits[i >> 3] & ~(0x80 >> (i & 7)))); }
 
@@ -97,11 +93,10 @@ struct SGainTrack
 
 // change the decoded level of frame by gain_db (at most max_step_db from one
 // frame to the next: at the bottom of DMR's table the steps are 6-8 dB, which
-// would crackle on quiet frames); voice frames only, silence frames follow
+// would crackle on quiet frames)
 static void Gain(bool dstar, SGainTrack &t, uint8_t *frame, float gain_db)
 {
 	const SGainCodec &g = dstar ? kDStarGain : kDmrGain;
-	const uint8_t *silence = dstar ? kDStarSilence : kDmrSilence;
 	xombe_fec fec;
 	if (xombe_fec_init(&fec, dstar ? XOMBE_DSTAR : XOMBE_DMR) != 0)
 		return;
@@ -115,17 +110,13 @@ static void Gain(bool dstar, SGainTrack &t, uint8_t *frame, float gain_db)
 		b0 = (b0 << 1) | GetBit(bits, g.b0[i]);
 	for (int i = 0; i < g.b2_width; i++)
 		b2 = (b2 << 1) | GetBit(bits, g.b2[i]);
-	// DMR: erasures (120..123) and tones (126, 127) carry no gain; D-Star: tones and fills from 125 on
-	const bool voice = dstar ? b0 < 125 : (b0 < 120 || b0 == 124 || b0 == 125);
-	if (!voice)
+	// voice frames only, as xombe's decoder classes them: DMR b0 0..119 (erasures,
+	// silence and tones above, a tone's ID in the last b0 bits), D-Star 0..123. A
+	// silence frame's gain does not carry over to the next frame in xombe's decoder,
+	// so it leaves both trackers alone, and it stays as it is (gateways know it by its bytes)
+	if (b0 >= (dstar ? 124 : 120))
 		return;
 	t.orig = g.dg[b2] + g.rho * t.orig;
-	if (0 == memcmp(frame, silence, 9))
-	{
-		t.mod = g.dg[b2] + g.rho * t.mod;
-		t.offset = t.mod - t.orig;
-		return;
-	}
 	const float step = 1.2f / 6.0206f;
 	const float offset = std::clamp(gain_db / 6.0206f, t.offset - step, t.offset + step);
 	const float want = t.orig + offset - g.rho * t.mod;

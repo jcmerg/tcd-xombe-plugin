@@ -37,26 +37,31 @@ def reference():
 
 def make(dst):
     if dst == "dmr":
-        c = MMDVMClient(A, dmrid=1234567, callsign="N0CALL", password="secret", module="A", tg=9001)
+        c = MMDVMClient(A, dmrid=1234004, callsign="DL1DDD", password="secret", module="A", tg=9001)
         assert c.login() == "ok"
         c.link(wait=0.05)
     else:
-        c = DExtraClient(A, callsign="N0CALL", module="A")
+        c = DExtraClient(A, callsign="DL1AAA", module="A")
         c.connect()
     return c
 
 
+@pytest.mark.parametrize("end", [True, False], ids=["end", "lost_end"])
 @pytest.mark.parametrize("dst", ["dstar", "dmr"])
-def test_m17_to(dst):
+def test_m17_to(dst, end):
+    """end False: the M17 stream's end frame is not sent, urfd ends the stream by its
+    timeout; tcd sends the packets it holds 400 ms after the last frame, before that"""
     ref = reference()
-    tx = M17Client(A, callsign="N0CALL", module="A")
+    name = f"m17_to_{dst}" + ("" if end else "_lost_end")
+    # the suite's callsigns: urfd sends a stream to DMR only for a callsign with a DMR id
+    tx = M17Client(A, callsign="DL1HHH", module="A")
     tx.connect()
     rx = make(dst)
     try:
         time.sleep(1.0)
         rx.start_capture()
-        tx.send_pcm(ref)
-        rx.wait_quiet(1.0, timeout=15)
+        tx.send_pcm(ref, end=end)
+        rx.wait_quiet(1.0 if end else 2.5, timeout=15)
         cap = rx.stop_capture()
     finally:
         for c in (tx, rx):
@@ -68,22 +73,23 @@ def test_m17_to(dst):
     assert cap.streams, "nothing received"
     s = max(cap.streams, key=lambda s: len(s.frames))
     deg = cap.pcm()
-    q = audio.quality(ref, deg, f"m17_to_{dst}")
+    q = audio.quality(ref, deg, name)
     sent = len(ref) // 160
     # the tone's last 100 ms against the second before it: still there, not cut off
     tail = audio.dbfs(deg[-800:]) if len(deg) >= 800 else -120.0
     body = audio.dbfs(deg[-audio.FS:-800]) if len(deg) >= audio.FS else -120.0
-    out = {"test": f"m17_to_{dst}", "sent_frames": sent, "received_frames": len(s.frames),
+    out = {"test": name, "sent_frames": sent, "received_frames": len(s.frames),
            "tail_dbfs": round(tail, 1), "tone_dbfs": round(body, 1), "quality": q, "streams": cap.summary()}
     os.makedirs(RES, exist_ok=True)
-    with open(os.path.join(RES, f"m17_to_{dst}.json"), "w") as f:
+    with open(os.path.join(RES, name + ".json"), "w") as f:
         json.dump(out, f, indent=1, default=str)
     if len(deg):
-        audio.save_wav(os.path.join(RES, f"m17_to_{dst}.wav"), deg)
-    print(f"\n[m17_to_{dst}] {json.dumps(out, default=str)[:1500]}")
+        audio.save_wav(os.path.join(RES, name + ".wav"), deg)
+    print(f"\n[{name}] {json.dumps(out, default=str)[:1500]}")
     assert q.get("ok") and q["coverage"] > 0.9, q
-    # every frame of the transmission arrives (urfd may round D-Star up to its superframe)
-    assert sent <= len(s.frames) <= sent + 21, out
+    # every frame of the transmission arrives: urfd passes on one or two frames fewer than
+    # M17 sent with an encoder without delay as well (mbelib-neo); 3 or 4 short would be the delay
+    assert sent - 2 <= len(s.frames) <= sent + 21, out
     # the end is not cut off: the tone runs to the last frame
     assert tail > body - 6, out
     # the audio lines up: an uncompensated delay would be 60 (DMR) or 80 ms (D-Star) late
