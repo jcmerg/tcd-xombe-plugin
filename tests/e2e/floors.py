@@ -1,6 +1,7 @@
 """PESQ floors of the e2e suite with this plugin as the AMBE codec (urfd-ng
-tests/e2e/lib/floors.py has the names and what they mean). Measured on the suite's samples
-with this plugin alone: each floor the lowest PESQ of its tests minus a margin."""
+tests/e2e/lib/floors.py has the names and what they mean). The mbelib-neo plugin's floors:
+the suite's groups pass with them with this plugin leading (2026-12-07), and xombe measures
+as good as mbelib-neo or better on the suite's samples (README, Quality)."""
 FLOORS = {
     "dstar_exact": 2.73,
     "dstar_tc": 2.62,
